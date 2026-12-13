@@ -1,0 +1,101 @@
+name: AnyPS5 daily updates
+on:
+  schedule:
+    - cron: '7 0 * * *'
+    - cron: '7 23 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send daily update
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, math, os, urllib.request
+          from zoneinfo import ZoneInfo
+          now = dt.datetime.now(ZoneInfo("Europe/London"))
+          if now.hour != 0:
+              print("Outside London midnight; skipping duplicate UTC schedule.")
+              raise SystemExit
+          required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL")
+          missing = [key for key in required if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing GitHub Actions secrets: " + ", ".join(missing))
+          source = "https://boykopovar.github.io/AnyPS5/history.json"
+          request = urllib.request.Request(source, headers={"User-Agent": "AnyPS5-daily-update/1.0", "Cache-Control": "no-cache"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              rows = json.load(response)
+          by_day = {dt.date.fromisoformat(row["date"]): row["libraries"] for row in rows}
+          if not by_day:
+              raise SystemExit("History has no snapshots")
+          day = max(by_day)
+          current = by_day[day]
+          previous = by_day.get(day - dt.timedelta(days=1))
+          week = by_day.get(day - dt.timedelta(days=7))
+          done, total = current["done"], current["total"]
+          if not (isinstance(done, int) and isinstance(total, int) and 0 <= done <= total):
+              raise SystemExit("Invalid tracker counts")
+          left = total - done
+          pct = 100 * done / total
+          pace = (done - week["done"]) / 7 if week else None
+          eta = math.ceil(left / pace) if pace and pace > 0 else None
+          daily = done - previous["done"] if previous else None
+          change = f"{daily:+,}" if daily is not None else "n/a"
+          pace_text = f"{pace:,.0f}/day" if pace is not None else "n/a"
+          eta_text = f"~{eta} days" if eta is not None else "n/a"
+          date_text = day.strftime("%d %b")
+          stale = day < now.date() - dt.timedelta(days=1)
+          status = " · stale" if stale else ""
+          telegram = (f"AnyPS5 | {date_text}{status}\n"
+                      f"Done: {done:,}/{total:,} ({pct:.2f}%)\n"
+                      f"Yesterday: {change} | Left: {left:,}\n"
+                      f"Pace: {pace_text}\n"
+                      f"At this pace: {eta_text} (fixed backlog).")
+          if len(telegram) > 180:
+              telegram = (f"AnyPS5 | {date_text}{status}\n"
+                          f"{done:,}/{total:,} ({pct:.2f}%) | Left: {left:,}\n"
+                          f"Daily: {change} | {pace_text} | ETA: {eta_text}")
+          if len(telegram) > 180:
+              raise SystemExit("Telegram message exceeds 180 characters")
+          if previous:
+              declared = total - previous["total"]
+              backlog = left - (previous["total"] - previous["done"])
+              points = pct - 100 * previous["done"] / previous["total"]
+              comparison = (f"Since {(day - dt.timedelta(days=1)).strftime('%d %b')}: **{change}** implemented (net)\n"
+                            f"Declared: **{declared:+,}** · Backlog: **{backlog:+,}**\n"
+                            f"Completion: **{points:+.2f}** percentage points")
+          else:
+              comparison = "Daily change: n/a (previous calendar snapshot missing)"
+          discord = (f"# {pct:.2f}% complete\n"
+                     f"**AnyPS5** · {day.strftime('%d %b %Y')}{status}\n\n"
+                     f"**{done:,} / {total:,}** functions implemented\n"
+                     f"**{left:,}** remaining\n\n"
+                     f"{comparison}\n\n"
+                     f"Pace: **{pace_text}**\n"
+                     f"At this pace: **{eta_text}** for the fixed backlog.\n\n"
+                     "New declarations can grow the backlog. This tracker-count estimate is not a project completion date or proof of correct behavior.\n\n"
+                     "[Progress](https://boykopovar.github.io/AnyPS5/progress.html) | "
+                     "[History](https://boykopovar.github.io/AnyPS5/history.html)")
+          def post(url, payload):
+              data = json.dumps(payload).encode()
+              request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+          tg = post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
+                    {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": telegram})
+          if not tg.get("ok") or not tg.get("result", {}).get("message_id"):
+              raise SystemExit("Telegram send was not confirmed")
+          print(f"Telegram confirmed for snapshot {day}")
+          webhook = os.environ["DISCORD_WEBHOOK_URL"]
+          separator = "&" if "?" in webhook else "?"
+          result = post(webhook + separator + "wait=true", {"content": discord, "allowed_mentions": {"parse": []}})
+          if not result.get("id") or result.get("content") != discord:
+              raise SystemExit("Discord send was not confirmed")
+          print(f"Discord confirmed for snapshot {day}")
+          PY
