@@ -4,6 +4,11 @@ on:
     - cron: '7 0 * * *'
     - cron: '7 23 * * *'
   workflow_dispatch:
+    inputs:
+      discord_only:
+        description: 'Test Discord without resending Telegram'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -15,6 +20,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_ONLY: ${{ inputs.discord_only }}
         run: |
           python3 - <<'PY'
           import datetime as dt, json, math, os, urllib.request, urllib.error
@@ -91,11 +97,12 @@ jobs:
               except urllib.error.HTTPError as exc:
                   body = exc.read(500).decode('utf-8', 'replace')
                   raise SystemExit(f'HTTP {exc.code} from message provider: {body}') from None
-          tg = post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
-                    {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": telegram})
-          if not tg.get("ok") or not tg.get("result", {}).get("message_id"):
-              raise SystemExit("Telegram send was not confirmed")
-          print(f"Telegram confirmed for snapshot {day}")
+          if os.environ.get('DISCORD_ONLY') != 'true':
+              tg = post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
+                        {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": telegram})
+              if not tg.get("ok") or not tg.get("result", {}).get("message_id"):
+                  raise SystemExit("Telegram send was not confirmed")
+              print(f"Telegram confirmed for snapshot {day}")
           webhook = os.environ["DISCORD_WEBHOOK_URL"]
           separator = "&" if "?" in webhook else "?"
           result = post(webhook + separator + "wait=true", {"content": discord, "allowed_mentions": {"parse": []}})
