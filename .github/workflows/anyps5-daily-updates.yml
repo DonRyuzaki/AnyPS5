@@ -1,8 +1,8 @@
 name: AnyPS5 daily updates
 on:
   schedule:
-    - cron: '0 0 * * *'
-    - cron: '0 23 * * *'
+    - cron: '45 23 * * *'
+    - cron: '45 22 * * *'
   workflow_dispatch:
     inputs:
       discord_only:
@@ -22,14 +22,17 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_WEBHOOK_URL_2: ${{ secrets.DISCORD_WEBHOOK_URL_2 }}
           DISCORD_ONLY: ${{ inputs.discord_only }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           python3 - <<'PY'
           import datetime as dt, json, math, os, urllib.request, urllib.error
           from zoneinfo import ZoneInfo
           now = dt.datetime.now(ZoneInfo("Europe/London"))
-          if os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and now.hour != 0:
-              print("Outside London midnight; skipping duplicate UTC schedule.")
-              raise SystemExit
+          if os.environ.get('GITHUB_EVENT_NAME') == 'schedule':
+              expected = '45 22 * * *' if now.utcoffset() == dt.timedelta(hours=1) else '45 23 * * *'
+              if os.environ.get('SCHEDULE_CRON') != expected:
+                  print("Skipping the UTC schedule that does not match 23:45 London.")
+                  raise SystemExit
           required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL_2")
           missing = [key for key in required if not os.environ.get(key)]
           if missing:
