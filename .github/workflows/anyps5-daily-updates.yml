@@ -20,7 +20,7 @@ jobs:
           import datetime as dt, json, math, os, urllib.request
           from zoneinfo import ZoneInfo
           now = dt.datetime.now(ZoneInfo("Europe/London"))
-          if now.hour != 0:
+          if os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and now.hour != 0:
               print("Outside London midnight; skipping duplicate UTC schedule.")
               raise SystemExit
           required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL")
