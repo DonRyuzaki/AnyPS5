@@ -20,6 +20,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL_2: ${{ secrets.DISCORD_WEBHOOK_URL_2 }}
           DISCORD_ONLY: ${{ inputs.discord_only }}
         run: |
           python3 - <<'PY'
@@ -29,7 +30,7 @@ jobs:
           if os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and now.hour != 0:
               print("Outside London midnight; skipping duplicate UTC schedule.")
               raise SystemExit
-          required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL")
+          required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL_2")
           missing = [key for key in required if not os.environ.get(key)]
           if missing:
               raise SystemExit("Missing GitHub Actions secrets: " + ", ".join(missing))
@@ -103,10 +104,18 @@ jobs:
               if not tg.get("ok") or not tg.get("result", {}).get("message_id"):
                   raise SystemExit("Telegram send was not confirmed")
               print(f"Telegram confirmed for snapshot {day}")
-          webhook = os.environ["DISCORD_WEBHOOK_URL"]
-          separator = "&" if "?" in webhook else "?"
-          result = post(webhook + separator + "wait=true", {"content": discord, "allowed_mentions": {"parse": []}})
-          if not result.get("id") or result.get("content") != discord:
-              raise SystemExit("Discord send was not confirmed")
-          print(f"Discord confirmed for snapshot {day}")
+          failures = []
+          for label, key in (("Discord channel 1", "DISCORD_WEBHOOK_URL"), ("Discord channel 2", "DISCORD_WEBHOOK_URL_2")):
+              webhook = os.environ[key]
+              separator = "&" if "?" in webhook else "?"
+              try:
+                  result = post(webhook + separator + "wait=true", {"content": discord, "allowed_mentions": {"parse": []}})
+                  if not result.get("id") or result.get("content") != discord:
+                      failures.append(f"{label}: send was not confirmed")
+                  else:
+                      print(f"{label} confirmed for snapshot {day}")
+              except SystemExit as exc:
+                  failures.append(f"{label}: {exc}")
+          if failures:
+              raise SystemExit("; ".join(failures))
           PY
