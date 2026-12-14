@@ -3,7 +3,6 @@ on:
   schedule:
     - cron: '45 23 * * *'
     - cron: '45 22 * * *'
-    - cron: '55 8 * * *' # temporary 14 Dec schedule test
   workflow_dispatch:
     inputs:
       discord_only:
@@ -31,9 +30,7 @@ jobs:
           now = dt.datetime.now(ZoneInfo("Europe/London"))
           if os.environ.get('GITHUB_EVENT_NAME') == 'schedule':
               expected = '45 22 * * *' if now.utcoffset() == dt.timedelta(hours=1) else '45 23 * * *'
-              test = (os.environ.get('SCHEDULE_CRON') == '55 8 * * *'
-                      and now.date() == dt.date(2026, 12, 14))
-              if not test and os.environ.get('SCHEDULE_CRON') != expected:
+              if os.environ.get('SCHEDULE_CRON') != expected:
                   print("Skipping the UTC schedule that does not match 23:45 London.")
                   raise SystemExit
           required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL_2")
